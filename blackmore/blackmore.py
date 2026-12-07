@@ -6,6 +6,17 @@ import asyncio
 from typing import Union
 import os
 
+def _str_to_bool(value: str) -> bool:
+    """
+    Parse a command line boolean: True, true, False or false.
+    """
+    if value in ("True", "true"):
+        return True
+    if value in ("False", "false"):
+        return False
+    raise argparse.ArgumentTypeError(f"invalid bool value: {value!r} (expected True, true, False or false)")
+
+
 class Blackmore:
     def __init__(self, name: str, functions: Union["Blackmore", typing.Callable]):
         self.name = name
@@ -80,10 +91,11 @@ class Blackmore:
                continue
 
             if annotation in [str, int, float, bool]:
+                arg_type = _str_to_bool if annotation is bool else annotation
                 if v.default is not inspect.Parameter.empty:
-                    parser.add_argument(f"--{k}", type=annotation, help=f"{k}", nargs='?', default=v.default)
+                    parser.add_argument(f"--{k}", type=arg_type, help=f"{k}", nargs='?', default=v.default)
                 else:
-                    parser.add_argument(k, type=annotation, help=f"{k}")
+                    parser.add_argument(k, type=arg_type, help=f"{k}")
             elif isinstance(v.annotation, EnumMeta):
                 parser.add_argument(k, help=k, choices=v.annotation.__members__.keys())
             elif typing.get_origin(v) is typing.Union:
