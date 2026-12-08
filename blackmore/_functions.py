@@ -1,6 +1,6 @@
 """
-Helpers any runner needs: flatten a Blackmore tree, read annotations, call a function with
-already-parsed values. Nothing in here knows about a particular runner.
+Helpers shared by the runners (WebRunner, McpRunner): flatten a Blackmore tree,
+describe each function's parameters, and call a function with already-parsed values.
 """
 import asyncio
 import contextlib
@@ -38,6 +38,30 @@ def _collect(blackmore, prefix=""):
     return found
 
 
+def _fields(function):
+    try:
+        hints = typing.get_type_hints(function, include_extras=True)
+    except Exception:
+        hints = {}
+    fields = []
+    for name, p in inspect.signature(function).parameters.items():
+        base, optional, injected = _unwrap(hints.get(name, p.annotation))
+        if injected:
+            continue  # filled in server side, same as the CLI does
+        field = {"name": name, "type": "str", "required": not optional}
+        if p.default is not inspect.Parameter.empty:
+            field["required"] = False
+            field["default"] = p.default.name if isinstance(p.default, enum.Enum) else p.default
+        if isinstance(base, type) and issubclass(base, enum.Enum):
+            field["type"], field["choices"] = "enum", list(base.__members__)
+        elif base is bool:
+            field["type"] = "bool"
+        elif base in (int, float):
+            field["type"] = base.__name__
+        fields.append(field)
+    return fields
+
+
 def _call(function, values):
     try:
         hints = typing.get_type_hints(function, include_extras=True)
@@ -72,7 +96,6 @@ def _call(function, values):
         return asyncio.run(function(**kwargs))
     return function(**kwargs)
 
-
 def run_captured(function, values):
     """
     Call function and return (what it printed, its return value).
@@ -82,3 +105,17 @@ def run_captured(function, values):
     with contextlib.redirect_stdout(out):
         result = _call(function, values)
     return out.getvalue(), result
+
+def invoke(function, values):
+    """
+    Call function and return what it printed plus its return value (if any) as text.
+    stdout is redirected for the duration of the call, so it must not run concurrently.
+    """
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        result = _call(function, values)
+    text = out.getvalue()
+    if result is not None:
+        text += f"{result}\n"
+    return text
+
