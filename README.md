@@ -94,3 +94,16 @@ blackmore = Blackmore("Perry", [math, utils])
 blackmore.execute()
 
 </pre>
+
+## Web UI
+
+Pass a `WebRunner` to `execute` to serve the same functions as a web page (one tab per function, a form per tab). No extra dependencies.
+
+<pre>
+from blackmore import Blackmore, WebRunner
+
+blackmore = Blackmore("Perry", [add, calculate])
+blackmore.execute(runner=WebRunner(host="0.0.0.0", port=3311))
+</pre>
+
+Then open http://localhost:3311. Nested `Blackmore` objects show up as tabs named `math add`. The page can run your functions, so bind to `127.0.0.1` (the default) unless you want it reachable from the network.

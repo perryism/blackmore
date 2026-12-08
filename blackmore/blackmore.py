@@ -46,7 +46,11 @@ class Blackmore:
     def __name__(self):
         return self.name.lower()
 
-    def execute(self, cmd_name = None,parser = None):
+    def execute(self, cmd_name = None,parser = None, runner = None):
+        if runner is not None:
+            # e.g. WebRunner: hand the whole command tree to the runner instead of parsing argv
+            return runner.run(self)
+
         if parser is None:
             parser = argparse.ArgumentParser(prog = self.name)
             parser.add_argument("cmd", help="command", choices=list(self.functions.keys()) + list(self.subcommands.keys()))
