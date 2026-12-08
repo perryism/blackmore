@@ -4,100 +4,13 @@ WebRunner: serve a Blackmore command tree as a small web UI (standard library on
     web = WebRunner(host="0.0.0.0", port=3311)
     blackmore.execute(runner=web)
 """
-import asyncio
-import contextlib
-import enum
-import inspect
-import io
 import json
 import threading
-import typing
 import traceback
 from urllib.parse import unquote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-
-def _unwrap(annotation):
-    """Return (base type, optional?, callable-metadata-or-None) for an annotation."""
-    injected = None
-    if hasattr(annotation, "__metadata__"):
-        meta = annotation.__metadata__[0]
-        injected = meta if callable(meta) else None
-        annotation = annotation.__origin__
-    optional = False
-    if typing.get_origin(annotation) is typing.Union:
-        args = [a for a in typing.get_args(annotation) if a is not type(None)]
-        optional = len(args) != len(typing.get_args(annotation))
-        if len(args) == 1:
-            annotation = args[0]
-    return annotation, optional, injected
-
-
-def _collect(blackmore, prefix=""):
-    """Flatten nested Blackmore objects into {"math add": function}."""
-    found = {}
-    for name, f in blackmore.functions.items():
-        found[prefix + name] = f
-    for name, sub in blackmore.subcommands.items():
-        found.update(_collect(sub, f"{prefix}{name} "))
-    return found
-
-
-def _fields(function):
-    try:
-        hints = typing.get_type_hints(function, include_extras=True)
-    except Exception:
-        hints = {}
-    fields = []
-    for name, p in inspect.signature(function).parameters.items():
-        base, optional, injected = _unwrap(hints.get(name, p.annotation))
-        if injected:
-            continue  # filled in server side, same as the CLI does
-        field = {"name": name, "type": "str", "required": not optional}
-        if p.default is not inspect.Parameter.empty:
-            field["required"] = False
-            field["default"] = p.default.name if isinstance(p.default, enum.Enum) else p.default
-        if isinstance(base, type) and issubclass(base, enum.Enum):
-            field["type"], field["choices"] = "enum", list(base.__members__)
-        elif base is bool:
-            field["type"] = "bool"
-        elif base in (int, float):
-            field["type"] = base.__name__
-        fields.append(field)
-    return fields
-
-
-def _call(function, values):
-    try:
-        hints = typing.get_type_hints(function, include_extras=True)
-    except Exception:
-        hints = {}
-    kwargs = {}
-    for name, p in inspect.signature(function).parameters.items():
-        base, optional, injected = _unwrap(hints.get(name, p.annotation))
-        if injected:
-            kwargs[name] = injected()
-            continue
-        raw = values.get(name)
-        if base is bool:
-            kwargs[name] = bool(raw)
-        elif raw is None or raw == "":
-            if p.default is not inspect.Parameter.empty:
-                continue
-            if optional:
-                kwargs[name] = None
-            else:
-                raise ValueError(f"{name} is required")
-        elif isinstance(base, type) and issubclass(base, enum.Enum):
-            kwargs[name] = base[raw]
-        elif base in (int, float):
-            kwargs[name] = base(raw)
-        else:
-            kwargs[name] = raw
-
-    if inspect.iscoroutinefunction(function):
-        return asyncio.run(function(**kwargs))
-    return function(**kwargs)
+from ._functions import _collect, _fields, invoke
 
 
 class WebRunner:
@@ -139,13 +52,8 @@ class WebRunner:
                     return self._send(404, json.dumps({"error": "unknown function"}), "application/json")
                 try:
                     values = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-                    out = io.StringIO()
-                    with runner._lock, contextlib.redirect_stdout(out):
-                        result = _call(functions[name], values)
-                    text = out.getvalue()
-                    if result is not None:
-                        text += f"{result}\n"
-                    payload = {"output": text}
+                    with runner._lock:
+                        payload = {"output": invoke(functions[name], values)}
                 except Exception as e:
                     payload = {"error": "".join(traceback.format_exception_only(type(e), e)).strip()}
                 self._send(200, json.dumps(payload), "application/json")
