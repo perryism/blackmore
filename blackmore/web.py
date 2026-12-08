@@ -4,18 +4,12 @@ WebRunner: serve a Blackmore command tree as a small web UI (standard library on
     web = WebRunner(host="0.0.0.0", port=3311)
     blackmore.execute(runner=web)
 """
-import asyncio
-import contextlib
-import enum
-import inspect
-import io
 import json
 import mimetypes
 import os
 import shutil
 import tempfile
 import threading
-import typing
 import traceback
 from urllib.parse import parse_qs, unquote, urlparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -116,6 +110,8 @@ def _call(function, values):
         return asyncio.run(function(**kwargs))
     return function(**kwargs)
 
+from ._functions import _collect, _fields, invoke
+
 
 class WebRunner:
     def __init__(self, host: str = "127.0.0.1", port=8000):
@@ -197,13 +193,8 @@ class WebRunner:
                     return self._send(404, json.dumps({"error": "unknown function"}), "application/json")
                 try:
                     values = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-                    out = io.StringIO()
-                    with runner._lock, contextlib.redirect_stdout(out):
-                        result = _call(functions[name], values)
-                    text = out.getvalue()
-                    if result is not None:
-                        text += f"{result}\n"
-                    payload = {"output": text}
+                    with runner._lock:
+                        payload = {"output": invoke(functions[name], values)}
                 except Exception as e:
                     payload = {"error": "".join(traceback.format_exception_only(type(e), e)).strip()}
                 self._send(200, json.dumps(payload), "application/json")

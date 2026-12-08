@@ -120,3 +120,22 @@ def dimension(pic: DragDropPicture):
 </pre>
 
 In the web UI the field shows a preview of the picture and accepts a drop. Browsers never reveal the real location of a dropped file, so a dropped picture is uploaded to a temporary folder on the server (removed when it stops) and the input shows that path. Typing or pasting a path that exists on the server previews it too.
+=======
+## MCP server
+
+`McpRunner` serves the same functions as [MCP](https://modelcontextprotocol.io) tools over stdio, so Claude Desktop, Claude Code or any MCP client can call them. No extra dependencies.
+
+<pre>
+from blackmore import Blackmore, McpRunner
+
+blackmore = Blackmore("Perry", [add, calculate])
+blackmore.execute(runner=McpRunner())
+</pre>
+
+Register it with a client, for example:
+
+<pre>
+claude mcp add perry -- python /path/to/server.py
+</pre>
+
+Parameter types become the tool's JSON schema (enums become `enum`, parameters with defaults are optional). Whatever a function prints, plus its return value, is sent back as the tool result; exceptions come back as an error result. Nested `Blackmore` objects become tools named like `math_add`.
