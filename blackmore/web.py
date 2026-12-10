@@ -174,6 +174,7 @@ _PAGE = """<!doctype html>
   nav button { border: 0; background: none; padding: .5rem .9rem; cursor: pointer; font: inherit; border-bottom: 2px solid transparent; }
   nav button.active { border-bottom-color: #2563eb; color: #2563eb; font-weight: 600; }
   label { display: block; margin: .8rem 0 .2rem; font-weight: 600; }
+  label input[type=checkbox] { margin: 0 .5rem 0 0; }
   input[type=text], input[type=number], select { width: 100%; padding: .4rem; font: inherit; box-sizing: border-box; }
   .go { margin-top: 1rem; padding: .5rem 1.2rem; font: inherit; cursor: pointer; }
   pre { background: #f4f4f5; padding: .8rem; min-height: 2.5rem; white-space: pre-wrap; }
@@ -184,7 +185,7 @@ _PAGE = """<!doctype html>
 <form id="form"></form>
 <pre id="out"></pre>
 <script>
-let fns = [], current = null;
+let fns = [], current = null, appTitle = "";
 const $ = id => document.getElementById(id);
 
 function el(tag, props, ...kids) {
@@ -193,35 +194,80 @@ function el(tag, props, ...kids) {
   return e;
 }
 
+function control(f) {
+  let input;
+  if (f.type === "enum" || f.type === "bool") {
+    const choices = f.type === "bool" ? ["True", "False"] : f.choices;
+    input = el("select", {}, ...choices.map(c => el("option", {value: c, textContent: c})));
+    if (f.default !== undefined) input.value = f.type === "bool" ? (f.default ? "True" : "False") : f.default;
+  } else {
+    const isNum = f.type === "int" || f.type === "float";
+    input = el("input", {type: isNum ? "number" : "text", required: true});
+    if (f.type === "int") input.step = "1"; else if (f.type === "float") input.step = "any";
+    if (f.default !== undefined && f.default !== null) input.value = f.default;
+  }
+  return input;
+}
+
+// Remember what was typed, per function, in the browser (localStorage is per origin, i.e. host:port).
+const storeKey = fn => "blackmore:" + appTitle + ":" + fn.name;
+
+function save() {
+  const state = {};
+  current.fields.forEach(f => {
+    const {input, box} = current.controls[f.name];
+    state[f.name] = {value: input.value, on: box ? box.checked : true};
+  });
+  try { localStorage.setItem(storeKey(current), JSON.stringify(state)); } catch (e) {}
+}
+
+function restore(fn) {
+  let state;
+  try { state = JSON.parse(localStorage.getItem(storeKey(fn))) || {}; } catch (e) { return; }
+  fn.fields.forEach(f => {
+    const saved = state[f.name], {input, box} = fn.controls[f.name];
+    if (!saved) return;
+    // a select only takes a value it still offers (the function's enum may have changed)
+    if (input.tagName !== "SELECT" || [...input.options].some(o => o.value === saved.value)) input.value = saved.value;
+    if (box) { box.checked = saved.on; input.disabled = !saved.on; }
+  });
+}
+
 function show(fn) {
   current = fn;
   $("out").textContent = ""; $("out").className = "";
   [...$("tabs").children].forEach(b => b.classList.toggle("active", b.textContent === fn.name));
   const form = $("form");
   form.replaceChildren();
+  fn.controls = {};
   fn.fields.forEach(f => {
-    let input;
-    if (f.type === "enum") {
-      input = el("select", {name: f.name}, ...f.choices.map(c => el("option", {value: c, textContent: c})));
-    } else if (f.type === "bool") {
-      input = el("input", {type: "checkbox", name: f.name, checked: !!f.default});
-    } else {
-      const isNum = f.type === "int" || f.type === "float";
-      input = el("input", {type: isNum ? "number" : "text", name: f.name, required: f.required});
-      if (f.type === "int") input.step = "1"; else if (f.type === "float") input.step = "any";
+    const input = control(f);
+    const label = el("label", {});
+    let box = null;
+    if (!f.required) {
+      // optional: unchecked means "leave it out" (the function's default / None is used)
+      box = el("input", {type: "checkbox", title: "include this value", onchange: () => input.disabled = !box.checked});
+      input.disabled = true;
+      label.append(box);
     }
-    if (f.default !== undefined && f.type !== "bool") input.value = f.default;
-    form.append(el("label", {textContent: f.name + (f.required ? "" : " (optional)")}), input);
+    label.append(f.name);
+    fn.controls[f.name] = {input, box};
+    form.append(label, input);
   });
   form.append(el("button", {type: "submit", className: "go", textContent: "Submit"}));
+  restore(fn);
 }
+
+$("form").addEventListener("input", () => save());
+$("form").addEventListener("change", () => save());
 
 $("form").addEventListener("submit", async e => {
   e.preventDefault();
   const values = {};
   current.fields.forEach(f => {
-    const i = $("form").elements[f.name];
-    values[f.name] = f.type === "bool" ? i.checked : i.value;
+    const {input, box} = current.controls[f.name];
+    if (box && !box.checked) return;
+    values[f.name] = f.type === "bool" ? input.value === "True" : input.value;
   });
   const res = await fetch("/api/run/" + encodeURIComponent(current.name), {method: "POST", body: JSON.stringify(values)});
   const data = await res.json();
@@ -231,7 +277,7 @@ $("form").addEventListener("submit", async e => {
 
 fetch("/api/functions").then(r => r.json()).then(s => {
   fns = s.functions;
-  $("title").textContent = document.title = s.title;
+  $("title").textContent = document.title = appTitle = s.title;
   fns.forEach(fn => $("tabs").append(el("button", {type: "button", textContent: fn.name, onclick: () => show(fn)})));
   if (fns.length) show(fns[0]);
 });
