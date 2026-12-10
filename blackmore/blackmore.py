@@ -1,5 +1,5 @@
 import argparse
-from enum import EnumMeta
+from enum import Enum, EnumMeta
 import typing
 import inspect
 import asyncio
@@ -94,7 +94,9 @@ class Blackmore:
             if hasattr(annotation, "__metadata__"):
                continue
 
-            if annotation in [str, int, float, bool]:
+            is_str_subclass = isinstance(annotation, type) and issubclass(annotation, str) and not issubclass(annotation, Enum)
+            if annotation in [str, int, float, bool] or is_str_subclass:
+                # a str subclass (e.g. DragDropPicture) is read from the command line like a str
                 arg_type = _str_to_bool if annotation is bool else annotation
                 if v.default is not inspect.Parameter.empty:
                     parser.add_argument(f"--{k}", type=arg_type, help=f"{k}", nargs='?', default=v.default)

@@ -139,3 +139,18 @@ def test_parser_decorator(monkeypatch):
         return n
 
     assert run(monkeypatch, Blackmore("test", [double]), "double", "4") == 8
+
+
+# --- str subclasses ---------------------------------------------------------
+
+from blackmore import DragDropPicture
+
+
+def show_picture(pic: DragDropPicture):
+    return pic
+
+
+def test_drag_drop_picture_is_a_str_on_the_cli(monkeypatch):
+    result = run(monkeypatch, Blackmore("test", [show_picture]), "show_picture", "/Users/Pictures/cat.jpg")
+    assert result == "/Users/Pictures/cat.jpg"
+    assert isinstance(result, str) and isinstance(result, DragDropPicture)

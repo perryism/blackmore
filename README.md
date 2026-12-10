@@ -107,3 +107,16 @@ blackmore.execute(runner=WebRunner(host="0.0.0.0", port=3311))
 </pre>
 
 Then open http://localhost:3311. Nested `Blackmore` objects show up as tabs named `math add`. The page can run your functions, so bind to `127.0.0.1` (the default) unless you want it reachable from the network.
+
+### Pictures
+
+Annotate a parameter with `DragDropPicture` to take a picture by path. It is a `str` subclass, so on the command line it is just a path, and your function receives the path.
+
+<pre>
+from blackmore import Blackmore, DragDropPicture
+
+def dimension(pic: DragDropPicture):
+    ...
+</pre>
+
+In the web UI the field shows a preview of the picture and accepts a drop. Browsers never reveal the real location of a dropped file, so a dropped picture is uploaded to a temporary folder on the server (removed when it stops) and the input shows that path. Typing or pasting a path that exists on the server previews it too.

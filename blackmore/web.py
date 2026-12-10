@@ -10,11 +10,24 @@ import enum
 import inspect
 import io
 import json
+import mimetypes
+import os
+import shutil
+import tempfile
 import threading
 import typing
 import traceback
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote, urlparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from .inputs import DragDropPicture
+
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".avif", ".tif", ".tiff", ".heic"}
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+
+
+def _is_image(path):
+    return os.path.splitext(path)[1].lower() in IMAGE_EXTENSIONS
 
 
 def _unwrap(annotation):
@@ -63,6 +76,8 @@ def _fields(function):
             field["type"] = "bool"
         elif base in (int, float):
             field["type"] = base.__name__
+        elif isinstance(base, type) and issubclass(base, DragDropPicture):
+            field["type"] = "picture"
         fields.append(field)
     return fields
 
@@ -79,19 +94,21 @@ def _call(function, values):
             kwargs[name] = injected()
             continue
         raw = values.get(name)
-        if base is bool:
-            kwargs[name] = bool(raw)
-        elif raw is None or raw == "":
+        if raw is None or raw == "":
             if p.default is not inspect.Parameter.empty:
-                continue
+                continue  # left out (optional box unchecked): the function's own default applies
             if optional:
                 kwargs[name] = None
             else:
                 raise ValueError(f"{name} is required")
+        elif base is bool:
+            kwargs[name] = raw if isinstance(raw, bool) else str(raw).lower() == "true"
         elif isinstance(base, type) and issubclass(base, enum.Enum):
             kwargs[name] = base[raw]
         elif base in (int, float):
             kwargs[name] = base(raw)
+        elif isinstance(base, type) and issubclass(base, str):
+            kwargs[name] = base(raw)  # str, or a str subclass such as DragDropPicture
         else:
             kwargs[name] = raw
 
@@ -105,6 +122,7 @@ class WebRunner:
         self.host = host
         self.port = int(port)
         self._lock = threading.Lock()  # stdout capture is process wide, run one call at a time
+        self._uploads = None  # temp folder for dropped pictures, created on first drop
 
     def run(self, blackmore):
         functions = _collect(blackmore)
@@ -123,17 +141,57 @@ class WebRunner:
                 self.end_headers()
                 self.wfile.write(data)
 
+            def _json(self, status, payload):
+                self._send(status, json.dumps(payload), "application/json")
+
             def do_GET(self):
-                if self.path == "/api/functions":
+                url = urlparse(self.path)
+                if url.path == "/api/functions":
                     self._send(200, json.dumps(schema), "application/json")
-                elif self.path == "/":
+                elif url.path == "/":
                     self._send(200, _PAGE, "text/html; charset=utf-8")
+                elif url.path == "/api/file":
+                    self._preview(parse_qs(url.query).get("path", [""])[0])
                 else:
                     self._send(404, "not found", "text/plain")
 
+            def _preview(self, path):
+                # picture preview: only image files are ever served, whatever path is asked for
+                path = os.path.expanduser(path)
+                if not (_is_image(path) and os.path.isfile(path)):
+                    return self._send(404, "not found", "text/plain")
+                with open(path, "rb") as f:
+                    data = f.read()
+                self.send_response(200)
+                self.send_header("Content-Type", mimetypes.guess_type(path)[0] or "application/octet-stream")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                self.wfile.write(data)
+
+            def _upload(self, name):
+                # a browser never reveals the real path of a dropped file, so the picture is
+                # copied to a temp folder on the server and that path is what the input shows
+                name = os.path.basename(name)
+                size = int(self.headers.get("Content-Length", 0))
+                if not _is_image(name):
+                    return self._json(400, {"error": "not a picture"})
+                if size > MAX_UPLOAD_BYTES:
+                    return self._json(413, {"error": "picture too large"})
+                if runner._uploads is None:
+                    runner._uploads = tempfile.mkdtemp(prefix="blackmore-")
+                folder = tempfile.mkdtemp(dir=runner._uploads)  # keeps the original file name
+                path = os.path.join(folder, name)
+                with open(path, "wb") as f:
+                    f.write(self.rfile.read(size))
+                self._json(200, {"path": path})
+
             def do_POST(self):
+                url = urlparse(self.path)
+                if url.path == "/api/upload":
+                    return self._upload(parse_qs(url.query).get("name", [""])[0])
                 prefix = "/api/run/"
-                name = self.path[len(prefix):] if self.path.startswith(prefix) else None
+                name = url.path[len(prefix):] if url.path.startswith(prefix) else None
                 name = name and unquote(name)
                 if name not in functions:
                     return self._send(404, json.dumps({"error": "unknown function"}), "application/json")
@@ -154,13 +212,16 @@ class WebRunner:
                 pass
 
         server = ThreadingHTTPServer((self.host, self.port), Handler)
-        print(f"{blackmore.name} listening on http://{self.host}:{self.port}")
+        print(f"{blackmore.name} listening on http://{self.host}:{self.port}", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
         finally:
             server.server_close()
+            if self._uploads:
+                shutil.rmtree(self._uploads, ignore_errors=True)
+                self._uploads = None
 
 
 _PAGE = """<!doctype html>
@@ -177,6 +238,12 @@ _PAGE = """<!doctype html>
   label input[type=checkbox] { margin: 0 .5rem 0 0; }
   input[type=text], input[type=number], select { width: 100%; padding: .4rem; font: inherit; box-sizing: border-box; }
   .go { margin-top: 1rem; padding: .5rem 1.2rem; font: inherit; cursor: pointer; }
+  .drop { border: 2px dashed #9ca3af; border-radius: 6px; padding: .6rem; background: #fafafa; }
+  .drop:has(input:disabled) { opacity: .5; }
+  .drop.over { border-color: #2563eb; background: #eff6ff; }
+  .hint { margin-top: .4rem; font-size: .85rem; color: #6b7280; text-align: center; }
+  .preview { display: block; max-width: 100%; max-height: 260px; margin-top: .5rem; border-radius: 4px; }
+  .preview[hidden] { display: none; }
   pre { background: #f4f4f5; padding: .8rem; min-height: 2.5rem; white-space: pre-wrap; }
   pre.err { background: #fee2e2; color: #991b1b; }
 </style>
@@ -194,7 +261,44 @@ function el(tag, props, ...kids) {
   return e;
 }
 
+// A picture field: a text input holding the path, a preview, and a drop zone.
+// A dropped file is uploaded and the server-side path it was saved under goes in the input.
+function pictureControl(f) {
+  const input = el("input", {type: "text", required: true, placeholder: "/path/to/picture.jpg, or drop a picture here"});
+  const img = el("img", {className: "preview", hidden: true});
+  const hint = el("div", {className: "hint", textContent: "Drop a picture here"});
+  const zone = el("div", {className: "drop"}, input, img, hint);
+  input.refresh = () => {
+    img.hidden = true;
+    if (input.value) img.src = "/api/file?path=" + encodeURIComponent(input.value);
+  };
+  img.onload = () => img.hidden = false;
+  img.onerror = () => img.hidden = true;
+  input.addEventListener("change", input.refresh);
+
+  zone.addEventListener("dragover", e => { e.preventDefault(); if (!input.disabled) zone.classList.add("over"); });
+  zone.addEventListener("dragleave", () => zone.classList.remove("over"));
+  zone.addEventListener("drop", async e => {
+    e.preventDefault();
+    zone.classList.remove("over");
+    if (input.disabled) return;
+    const file = e.dataTransfer.files[0];
+    if (file) {
+      const res = await fetch("/api/upload?name=" + encodeURIComponent(file.name), {method: "POST", body: file});
+      const data = await res.json();
+      if (data.error) return alert(data.error);
+      input.value = data.path;
+    } else {
+      input.value = e.dataTransfer.getData("text/plain").trim(); // e.g. a path dragged from a terminal
+    }
+    input.refresh();
+    input.dispatchEvent(new Event("input", {bubbles: true})); // so the value is saved
+  });
+  return {input, node: zone};
+}
+
 function control(f) {
+  if (f.type === "picture") return pictureControl(f);
   let input;
   if (f.type === "enum" || f.type === "bool") {
     const choices = f.type === "bool" ? ["True", "False"] : f.choices;
@@ -206,7 +310,7 @@ function control(f) {
     if (f.type === "int") input.step = "1"; else if (f.type === "float") input.step = "any";
     if (f.default !== undefined && f.default !== null) input.value = f.default;
   }
-  return input;
+  return {input, node: input};
 }
 
 // Remember what was typed, per function, in the browser (localStorage is per origin, i.e. host:port).
@@ -230,6 +334,7 @@ function restore(fn) {
     // a select only takes a value it still offers (the function's enum may have changed)
     if (input.tagName !== "SELECT" || [...input.options].some(o => o.value === saved.value)) input.value = saved.value;
     if (box) { box.checked = saved.on; input.disabled = !saved.on; }
+    if (input.refresh) input.refresh();
   });
 }
 
@@ -241,7 +346,7 @@ function show(fn) {
   form.replaceChildren();
   fn.controls = {};
   fn.fields.forEach(f => {
-    const input = control(f);
+    const {input, node} = control(f);
     const label = el("label", {});
     let box = null;
     if (!f.required) {
@@ -252,11 +357,14 @@ function show(fn) {
     }
     label.append(f.name);
     fn.controls[f.name] = {input, box};
-    form.append(label, input);
+    form.append(label, node);
   });
   form.append(el("button", {type: "submit", className: "go", textContent: "Submit"}));
   restore(fn);
 }
+
+// a picture dropped outside a drop zone would make the browser navigate away from the form
+["dragover", "drop"].forEach(t => window.addEventListener(t, e => e.preventDefault()));
 
 $("form").addEventListener("input", () => save());
 $("form").addEventListener("change", () => save());
