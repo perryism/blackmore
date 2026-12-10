@@ -120,3 +120,21 @@ def dimension(pic: DragDropPicture):
 </pre>
 
 In the web UI the field shows a preview of the picture and accepts a drop. Browsers never reveal the real location of a dropped file, so a dropped picture is uploaded to a temporary folder on the server (removed when it stops) and the input shows that path. Typing or pasting a path that exists on the server previews it too.
+
+### Multi-line text
+
+`TextArea` is another `str` subclass: a plain string on the command line, and a textarea in the web UI.
+
+<pre>
+from blackmore import TextArea
+
+def summarize(text: TextArea):
+    ...
+</pre>
+
+Pick the size per parameter with `TextArea[rows]` or `TextArea[rows, cols]` (default is 6 rows, full width). These are `str` subclasses too, so the command line is unaffected.
+
+<pre>
+def summarize(short: TextArea[3], long: TextArea[20, 80]):
+    ...
+</pre>

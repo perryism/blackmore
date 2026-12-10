@@ -92,3 +92,27 @@ def test_picture_field_preview_and_upload(tmp_path):
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(bad)
     assert e.value.code == 400
+
+
+# --- TextArea -----------------------------------------------------------------
+
+from blackmore import TextArea
+
+
+def sizes(a: TextArea, b: TextArea[10], c: TextArea[10, 60]):
+    return f"{type(a).__name__}|{type(b).__name__}|{type(c).__name__}"
+
+
+def shout(text: TextArea):
+    return f"{type(text).__name__}:{text.upper()}"
+
+
+def test_text_area_field():
+    port = 3397
+    app = Blackmore("T", [shout, sizes])
+    threading.Thread(target=app.execute, kwargs={"runner": WebRunner(port=port)}, daemon=True).start()
+    time.sleep(0.3)
+    schema = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/functions"))
+    assert schema["functions"][0]["fields"][0]["type"] == "textarea"
+    assert [(f["rows"], f["cols"]) for f in schema["functions"][1]["fields"]] == [(6, None), (10, None), (10, 60)]
+    assert _post(port, "shout", {"text": "line one\nline two"}) == {"output": "TextArea:LINE ONE\nLINE TWO\n"}

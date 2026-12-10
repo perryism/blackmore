@@ -20,7 +20,7 @@ import traceback
 from urllib.parse import parse_qs, unquote, urlparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from .inputs import DragDropPicture
+from .inputs import DragDropPicture, TextArea
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".avif", ".tif", ".tiff", ".heic"}
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
@@ -78,6 +78,8 @@ def _fields(function):
             field["type"] = base.__name__
         elif isinstance(base, type) and issubclass(base, DragDropPicture):
             field["type"] = "picture"
+        elif isinstance(base, type) and issubclass(base, TextArea):
+            field["type"], field["rows"], field["cols"] = "textarea", base.rows, base.cols
         fields.append(field)
     return fields
 
@@ -236,7 +238,9 @@ _PAGE = """<!doctype html>
   nav button.active { border-bottom-color: #2563eb; color: #2563eb; font-weight: 600; }
   label { display: block; margin: .8rem 0 .2rem; font-weight: 600; }
   label input[type=checkbox] { margin: 0 .5rem 0 0; }
-  input[type=text], input[type=number], select { width: 100%; padding: .4rem; font: inherit; box-sizing: border-box; }
+  input[type=text], input[type=number], select, textarea { width: 100%; padding: .4rem; font: inherit; box-sizing: border-box; }
+  textarea { display: block; resize: vertical; }
+  textarea[cols] { width: auto; max-width: 100%; }
   .go { margin-top: 1rem; padding: .5rem 1.2rem; font: inherit; cursor: pointer; }
   .drop { border: 2px dashed #9ca3af; border-radius: 6px; padding: .6rem; background: #fafafa; }
   .drop:has(input:disabled) { opacity: .5; }
@@ -299,6 +303,12 @@ function pictureControl(f) {
 
 function control(f) {
   if (f.type === "picture") return pictureControl(f);
+  if (f.type === "textarea") {
+    const input = el("textarea", {required: true, rows: f.rows});
+    if (f.cols) input.cols = f.cols;  // fixed width (never wider than the page); otherwise full width
+    if (f.default !== undefined && f.default !== null) input.value = f.default;
+    return {input, node: input};
+  }
   let input;
   if (f.type === "enum" || f.type === "bool") {
     const choices = f.type === "bool" ? ["True", "False"] : f.choices;
