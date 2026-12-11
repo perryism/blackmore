@@ -138,3 +138,25 @@ Pick the size per parameter with `TextArea[rows]` or `TextArea[rows, cols]` (def
 def summarize(short: TextArea[3], long: TextArea[20, 80]):
     ...
 </pre>
+
+### Presenting results in the web UI
+
+By default a returned string is shown as text. A dict with `pictures` (base64 images, data URIs or raw bytes) and/or `text` keys is shown as all its pictures and texts, in the order of the dict.
+
+<pre>
+def rotate(pic: DragDropPicture):
+    return {"pictures": [base64_png], "text": ["foo", "bar"]}
+</pre>
+
+Pass a `presenter` to decide yourself. It gets the returned value and returns `Html(...)` to render HTML, any other `str` to show plain text, or `None` to show the value as text. You are responsible for escaping anything untrusted inside `Html`; `blackmore.presenters.text()` and `picture()` build escaped fragments.
+
+<pre>
+from blackmore import Html, WebRunner, default_presenter
+
+def presenter(response):
+    if isinstance(response, Report):
+        return Html(f"&lt;h2&gt;{escape(response.title)}&lt;/h2&gt;")
+    return default_presenter(response)
+
+blackmore.execute(runner=WebRunner(port=3311, presenter=presenter))
+</pre>

@@ -21,6 +21,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .inputs import DragDropPicture, TextArea
+from .presenters import Html, default_presenter
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".avif", ".tif", ".tiff", ".heic"}
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
@@ -120,9 +121,15 @@ def _call(function, values):
 
 
 class WebRunner:
-    def __init__(self, host: str = "127.0.0.1", port=8000):
+    def __init__(self, host: str = "127.0.0.1", port=8000, presenter=None):
+        """
+        presenter: optional callable(response) that decides how a function's return value is shown.
+        Return Html(...) to render HTML, any other str for plain text, or None to show the
+        response as plain text. Defaults to default_presenter (pictures and text in a dict).
+        """
         self.host = host
         self.port = int(port)
+        self.presenter = presenter or default_presenter
         self._lock = threading.Lock()  # stdout capture is process wide, run one call at a time
         self._uploads = None  # temp folder for dropped pictures, created on first drop
 
@@ -203,9 +210,13 @@ class WebRunner:
                     with runner._lock, contextlib.redirect_stdout(out):
                         result = _call(functions[name], values)
                     text = out.getvalue()
-                    if result is not None:
-                        text += f"{result}\n"
                     payload = {"output": text}
+                    if result is not None:
+                        shown = runner.presenter(result)
+                        if isinstance(shown, Html):
+                            payload["html"] = str(shown)
+                        else:
+                            payload["output"] += f"{result if shown is None else shown}\n"
                 except Exception as e:
                     payload = {"error": "".join(traceback.format_exception_only(type(e), e)).strip()}
                 self._send(200, json.dumps(payload), "application/json")
@@ -249,12 +260,15 @@ _PAGE = """<!doctype html>
   .preview { display: block; max-width: 100%; max-height: 260px; margin-top: .5rem; border-radius: 4px; }
   .preview[hidden] { display: none; }
   pre { background: #f4f4f5; padding: .8rem; min-height: 2.5rem; white-space: pre-wrap; }
+  #rich img { max-width: 100%; }
+  #rich p { white-space: pre-wrap; }
   pre.err { background: #fee2e2; color: #991b1b; }
 </style>
 <h1 id="title"></h1>
 <nav id="tabs"></nav>
 <form id="form"></form>
 <pre id="out"></pre>
+<div id="rich"></div>
 <script>
 let fns = [], current = null, appTitle = "";
 const $ = id => document.getElementById(id);
@@ -350,7 +364,7 @@ function restore(fn) {
 
 function show(fn) {
   current = fn;
-  $("out").textContent = ""; $("out").className = "";
+  $("out").textContent = ""; $("out").className = ""; $("out").hidden = false; $("rich").innerHTML = "";
   [...$("tabs").children].forEach(b => b.classList.toggle("active", b.textContent === fn.name));
   const form = $("form");
   form.replaceChildren();
@@ -391,6 +405,8 @@ $("form").addEventListener("submit", async e => {
   const data = await res.json();
   $("out").className = data.error ? "err" : "";
   $("out").textContent = data.error || data.output;
+  $("rich").innerHTML = data.html || "";  // from the presenter, which is trusted code
+  $("out").hidden = !!data.html && !data.output && !data.error;
 });
 
 fetch("/api/functions").then(r => r.json()).then(s => {

@@ -116,3 +116,73 @@ def test_text_area_field():
     assert schema["functions"][0]["fields"][0]["type"] == "textarea"
     assert [(f["rows"], f["cols"]) for f in schema["functions"][1]["fields"]] == [(6, None), (10, None), (10, 60)]
     assert _post(port, "shout", {"text": "line one\nline two"}) == {"output": "TextArea:LINE ONE\nLINE TWO\n"}
+
+
+# --- presenters ---------------------------------------------------------------
+
+import base64
+
+from blackmore import Html, default_presenter
+from blackmore.presenters import picture, text
+
+PNG_B64 = base64.b64encode(PNG).decode()
+
+
+def rotate(x: int):
+    return {"pictures": [PNG_B64, PNG_B64], "text": ["foo <b>", "bar\nbaz"]}
+
+
+def plain(x: int):
+    return "just text"
+
+
+def numbers(x: int):
+    return [1, 2, 3]
+
+
+def test_default_presenter():
+    assert default_presenter("hi") == "hi" and not isinstance(default_presenter("hi"), Html)
+    assert default_presenter([1, 2]) == [1, 2]
+    assert default_presenter({"other": 1}) == {"other": 1}
+    html = default_presenter({"pictures": [PNG_B64], "text": "a<b"})
+    assert isinstance(html, Html)
+    assert html == f'<p><img src="data:image/png;base64,{PNG_B64}"></p><p>a&lt;b</p>'
+    # order follows the dict, a single value works like a list, "picture" is accepted too
+    assert default_presenter({"text": ["x"], "picture": PNG_B64}).startswith("<p>x</p><p><img")
+
+
+def test_picture_formats():
+    assert picture(PNG).startswith('<p><img src="data:image/png;base64,')
+    assert 'src="data:image/jpeg;base64,' in picture(base64.b64encode(b"\xff\xd8\xff\xe0" + b"0" * 20).decode())
+    assert 'src="data:image/gif;base64,' in picture("data:image/gif;base64,R0lGOD")
+    assert text("a\n<b>") == "<p>a\n&lt;b&gt;</p>"
+
+
+def test_web_presenter():
+    port = 3396
+    app = Blackmore("R", [rotate, plain, numbers])
+    threading.Thread(target=app.execute, kwargs={"runner": WebRunner(port=port)}, daemon=True).start()
+    time.sleep(0.3)
+
+    rich = _post(port, "rotate", {"x": "1"})
+    assert rich["output"] == "" and rich["html"].count("<img") == 2 and "foo &lt;b&gt;" in rich["html"]
+    assert _post(port, "plain", {"x": "1"}) == {"output": "just text\n"}
+    assert _post(port, "numbers", {"x": "1"}) == {"output": "[1, 2, 3]\n"}
+
+
+def test_custom_presenter():
+    port = 3395
+
+    def presenter(response):
+        if isinstance(response, str):
+            return response.upper()  # a plain str is plain text
+        if isinstance(response, dict):
+            return Html("<i>dict</i>")
+        return None  # not handled: shown as text
+
+    app = Blackmore("C", [plain, rotate, numbers])
+    threading.Thread(target=app.execute, kwargs={"runner": WebRunner(port=port, presenter=presenter)}, daemon=True).start()
+    time.sleep(0.3)
+    assert _post(port, "plain", {"x": "1"}) == {"output": "JUST TEXT\n"}
+    assert _post(port, "rotate", {"x": "1"}) == {"output": "", "html": "<i>dict</i>"}
+    assert _post(port, "numbers", {"x": "1"}) == {"output": "[1, 2, 3]\n"}
