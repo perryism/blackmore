@@ -123,7 +123,7 @@ def test_text_area_field():
 import base64
 
 from blackmore import Html, default_presenter
-from blackmore.presenters import picture, text
+from blackmore.web.presenters import picture, text, textarea
 
 PNG_B64 = base64.b64encode(PNG).decode()
 
@@ -156,6 +156,14 @@ def test_picture_formats():
     assert 'src="data:image/jpeg;base64,' in picture(base64.b64encode(b"\xff\xd8\xff\xe0" + b"0" * 20).decode())
     assert 'src="data:image/gif;base64,' in picture("data:image/gif;base64,R0lGOD")
     assert text("a\n<b>") == "<p>a\n&lt;b&gt;</p>"
+
+
+def test_textarea_presenter():
+    assert textarea("a\n<b>") == '<textarea readonly rows="3">a\n&lt;b&gt;</textarea>'
+    assert 'rows="20"' in textarea("x\n" * 50) and 'rows="7"' in textarea("x", rows=7)
+    html = default_presenter({"text": "intro", "textarea": ["one", "two"]})
+    assert html == "<p>intro</p>" + textarea("one") + textarea("two")
+    assert default_presenter({"textarea": "only"}) == textarea("only")  # the key alone is enough
 
 
 def test_web_presenter():

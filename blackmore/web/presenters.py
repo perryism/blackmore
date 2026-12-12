@@ -46,25 +46,38 @@ def text(value) -> Html:
     return Html(f"<p>{html.escape(str(value))}</p>")
 
 
+def textarea(value, rows=None) -> Html:
+    """
+    A read-only textarea: text the user can scroll, select and copy. It is escaped.
+    rows defaults to the number of lines in value, between 3 and 20.
+    """
+    value = str(value)
+    rows = rows or min(max(value.count("\n") + 1, 3), 20)
+    return Html(f'<textarea readonly rows="{int(rows)}">{html.escape(value)}</textarea>')
+
+
 _PICTURE_KEYS = ("pictures", "picture")
 
 
 def default_presenter(response):
     """
-    A str is shown as is. A dict with "pictures" and/or "text" keys is shown as all of its
-    pictures and texts, in the order of the dict. Anything else is left alone (shown as text).
+    A str is shown as is. A dict with "pictures", "text" and/or "textarea" keys is shown as all
+    of its pictures, paragraphs and read-only text boxes, in the order of the dict. Anything
+    else is left alone (shown as text).
 
-        {"pictures": ["<base64>", ...], "text": ["foo", "bar"]}
+        {"pictures": ["<base64>", ...], "text": ["foo", "bar"], "textarea": "copy me"}
 
     Each value may be one item or a list of items.
     """
-    if isinstance(response, dict) and any(k in response for k in (*_PICTURE_KEYS, "text")):
+    if isinstance(response, dict) and any(k in response for k in (*_PICTURE_KEYS, "text", "textarea")):
         parts = []
         for key, value in response.items():
             items = value if isinstance(value, (list, tuple)) else [value]
             if key in _PICTURE_KEYS:
                 parts += [picture(item) for item in items]
-            elif key == "text":
+            elif key in ["text", "texts"]:
                 parts += [text(item) for item in items]
+            elif key in ["textarea", "textareas"]:
+                parts += [textarea(item) for item in items]
         return Html("".join(parts))
     return response
