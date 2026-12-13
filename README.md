@@ -108,6 +108,44 @@ blackmore.execute(runner=WebRunner(host="0.0.0.0", port=3311))
 
 Then open http://localhost:3311. Nested `Blackmore` objects show up as tabs named `math add`. The page can run your functions, so bind to `127.0.0.1` (the default) unless you want it reachable from the network.
 
+### Dropdowns
+
+A parameter annotated with an `Enum` becomes a dropdown with one option per member. The option is the member's name, and your function receives the `Enum` member, as it does on the command line.
+
+<pre>
+from enum import Enum
+from blackmore import Blackmore, WebRunner
+
+class Algorithm(Enum):
+    ADD = "ADD"
+    SUBTRACT = "SUBTRACT"
+
+def add(x: int, y: int):
+    print(x + y)
+
+def calculate(algorithm: Algorithm, x: int, y: int):
+    if algorithm == Algorithm.ADD:
+        print(add(x, y))
+    elif algorithm == Algorithm.SUBTRACT:
+        print(x - y)
+    else:
+        print("not support")
+
+blackmore = Blackmore("Perry", [add, calculate])
+blackmore.execute(runner=WebRunner(port=3311))
+</pre>
+
+The `algorithm` field on the `calculate` tab is:
+
+<pre>
+&lt;select&gt;
+  &lt;option value="ADD"&gt;ADD&lt;/option&gt;
+  &lt;option value="SUBTRACT"&gt;SUBTRACT&lt;/option&gt;
+&lt;/select&gt;
+</pre>
+
+`bool` parameters are a True/False dropdown too. Parameters with a default value, or typed `Optional[...]`, get a checkbox in front of them: unticked means "leave it out", so your function's own default (or `None`) is used.
+
 ### Pictures
 
 Annotate a parameter with `DragDropPicture` to take a picture by path. It is a `str` subclass, so on the command line it is just a path, and your function receives the path.

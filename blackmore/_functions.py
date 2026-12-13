@@ -7,6 +7,7 @@ import contextlib
 import enum
 import inspect
 import io
+import types
 import typing
 
 
@@ -18,7 +19,8 @@ def _unwrap(annotation):
         injected = meta if callable(meta) else None
         annotation = annotation.__origin__
     optional = False
-    if typing.get_origin(annotation) is typing.Union:
+    # Optional[X] / Union[X, None], and X | None on Python 3.10+
+    if typing.get_origin(annotation) in (typing.Union, getattr(types, "UnionType", typing.Union)):
         args = [a for a in typing.get_args(annotation) if a is not type(None)]
         optional = len(args) != len(typing.get_args(annotation))
         if len(args) == 1:

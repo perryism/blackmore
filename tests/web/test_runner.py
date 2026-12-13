@@ -194,3 +194,42 @@ def test_custom_presenter():
     assert _post(port, "plain", {"x": "1"}) == {"output": "JUST TEXT\n"}
     assert _post(port, "rotate", {"x": "1"}) == {"output": "", "html": "<i>dict</i>"}
     assert _post(port, "numbers", {"x": "1"}) == {"output": "[1, 2, 3]\n"}
+
+
+# --- Enum parameters are dropdowns --------------------------------------------
+
+import enum
+import sys
+from typing import Optional
+
+from blackmore.web.fields import _fields
+
+
+class Color(enum.Enum):
+    RED = "r"
+    BLUE = "b"
+
+
+class Mode(str, enum.Enum):
+    FAST = "fast"
+
+
+def pick(a: Color, b: Mode, c: Optional[Color], d: Color = Color.BLUE):
+    return a
+
+
+def test_enum_params_are_dropdowns():
+    kinds = {f["name"]: (f["type"], f.get("choices"), f["required"]) for f in _fields(pick)}
+    assert kinds["a"] == ("enum", ["RED", "BLUE"], True)
+    assert kinds["b"] == ("enum", ["FAST"], True)  # a str mixin does not turn it into a text box
+    assert kinds["c"] == ("enum", ["RED", "BLUE"], False)
+    assert kinds["d"] == ("enum", ["RED", "BLUE"], False)
+
+
+@pytest.mark.skipif(sys.version_info < (3, 10), reason="X | None needs Python 3.10")
+def test_enum_with_pipe_none_is_a_dropdown():
+    ns = {"Color": Color}
+    exec("def f(a: Color | None = None, n: int | None = None): ...", ns)
+    fields = {f["name"]: f for f in _fields(ns["f"])}
+    assert fields["a"]["type"] == "enum" and fields["a"]["choices"] == ["RED", "BLUE"]
+    assert fields["n"]["type"] == "int"
