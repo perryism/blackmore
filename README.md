@@ -198,3 +198,22 @@ def presenter(response):
 
 blackmore.execute(runner=WebRunner(port=3311, presenter=presenter))
 </pre>
+
+## MCP server
+
+`McpRunner` serves the same functions as [MCP](https://modelcontextprotocol.io) tools over stdio, so Claude Desktop, Claude Code or any MCP client can call them. No extra dependencies.
+
+<pre>
+from blackmore import Blackmore, McpRunner
+
+blackmore = Blackmore("Perry", [add, calculate])
+blackmore.execute(runner=McpRunner())
+</pre>
+
+Register it with a client, for example:
+
+<pre>
+claude mcp add perry -- python /path/to/server.py
+</pre>
+
+Parameter types become the tool's JSON schema (enums become `enum`, parameters with defaults are optional). Whatever a function prints, plus its return value, is sent back as the tool result; exceptions come back as an error result. Nested `Blackmore` objects become tools named like `math_add`.
