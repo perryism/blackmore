@@ -20,5 +20,8 @@ version = {attr = "blackmore.VERSION"}
 [tool.setuptools.packages.find]
 exclude = ["tests"]
 
+[tool.setuptools.package-data]
+"blackmore.web" = ["page.html"]
+
 [project.scripts]
 blackmore = "blackmore.cli:run"

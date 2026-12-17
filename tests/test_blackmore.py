@@ -139,3 +139,19 @@ def test_parser_decorator(monkeypatch):
         return n
 
     assert run(monkeypatch, Blackmore("test", [double]), "double", "4") == 8
+
+
+# --- str subclasses ---------------------------------------------------------
+
+class Path(str):
+    pass
+
+
+def where(p: Path):
+    return p
+
+
+def test_str_subclass_is_read_like_a_str(monkeypatch):
+    result = run(monkeypatch, Blackmore("test", [where]), "where", "/Users/Pictures/cat.jpg")
+    assert result == "/Users/Pictures/cat.jpg"
+    assert isinstance(result, Path)  # the function gets the type it annotated

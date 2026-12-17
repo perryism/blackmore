@@ -94,3 +94,107 @@ blackmore = Blackmore("Perry", [math, utils])
 blackmore.execute()
 
 </pre>
+
+## Web UI
+
+Pass a `WebRunner` to `execute` to serve the same functions as a web page (one tab per function, a form per tab). No extra dependencies.
+
+<pre>
+from blackmore import Blackmore, WebRunner
+
+blackmore = Blackmore("Perry", [add, calculate])
+blackmore.execute(runner=WebRunner(host="0.0.0.0", port=3311))
+</pre>
+
+Then open http://localhost:3311. Nested `Blackmore` objects show up as tabs named `math add`. The page can run your functions, so bind to `127.0.0.1` (the default) unless you want it reachable from the network.
+
+### Dropdowns
+
+A parameter annotated with an `Enum` becomes a dropdown with one option per member. The option is the member's name, and your function receives the `Enum` member, as it does on the command line.
+
+<pre>
+from enum import Enum
+from blackmore import Blackmore, WebRunner
+
+class Algorithm(Enum):
+    ADD = "ADD"
+    SUBTRACT = "SUBTRACT"
+
+def add(x: int, y: int):
+    print(x + y)
+
+def calculate(algorithm: Algorithm, x: int, y: int):
+    if algorithm == Algorithm.ADD:
+        print(add(x, y))
+    elif algorithm == Algorithm.SUBTRACT:
+        print(x - y)
+    else:
+        print("not support")
+
+blackmore = Blackmore("Perry", [add, calculate])
+blackmore.execute(runner=WebRunner(port=3311))
+</pre>
+
+The `algorithm` field on the `calculate` tab is:
+
+<pre>
+&lt;select&gt;
+  &lt;option value="ADD"&gt;ADD&lt;/option&gt;
+  &lt;option value="SUBTRACT"&gt;SUBTRACT&lt;/option&gt;
+&lt;/select&gt;
+</pre>
+
+`bool` parameters are a True/False dropdown too. Parameters with a default value, or typed `Optional[...]`, get a checkbox in front of them: unticked means "leave it out", so your function's own default (or `None`) is used.
+
+### Pictures
+
+Annotate a parameter with `DragDropPicture` to take a picture by path. It is a `str` subclass, so on the command line it is just a path, and your function receives the path.
+
+<pre>
+from blackmore import Blackmore, DragDropPicture
+
+def dimension(pic: DragDropPicture):
+    ...
+</pre>
+
+In the web UI the field shows a preview of the picture and accepts a drop. Browsers never reveal the real location of a dropped file, so a dropped picture is uploaded to a temporary folder on the server (removed when it stops) and the input shows that path. Typing or pasting a path that exists on the server previews it too.
+
+### Multi-line text
+
+`TextArea` is another `str` subclass: a plain string on the command line, and a textarea in the web UI.
+
+<pre>
+from blackmore import TextArea
+
+def summarize(text: TextArea):
+    ...
+</pre>
+
+Pick the size per parameter with `TextArea[rows]` or `TextArea[rows, cols]` (default is 6 rows, full width). These are `str` subclasses too, so the command line is unaffected.
+
+<pre>
+def summarize(short: TextArea[3], long: TextArea[20, 80]):
+    ...
+</pre>
+
+### Presenting results in the web UI
+
+By default a returned string is shown as text. A dict with `pictures` (base64 images, data URIs or raw bytes), `text` and/or `textarea` keys is shown as all its pictures, paragraphs and read-only text boxes (good for output people want to copy), in the order of the dict.
+
+<pre>
+def rotate(pic: DragDropPicture):
+    return {"pictures": [base64_png], "text": ["foo", "bar"], "textarea": log_output}
+</pre>
+
+Pass a `presenter` to decide yourself. It gets the returned value and returns `Html(...)` to render HTML, any other `str` to show plain text, or `None` to show the value as text. You are responsible for escaping anything untrusted inside `Html`; `blackmore.web.presenters.text()` and `picture()` build escaped fragments.
+
+<pre>
+from blackmore import Html, WebRunner, default_presenter
+
+def presenter(response):
+    if isinstance(response, Report):
+        return Html(f"&lt;h2&gt;{escape(response.title)}&lt;/h2&gt;")
+    return default_presenter(response)
+
+blackmore.execute(runner=WebRunner(port=3311, presenter=presenter))
+</pre>
