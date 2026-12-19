@@ -78,8 +78,6 @@ def paint(color: Color):
     return color
 
 
-@pytest.mark.xfail(strict=True, reason="execute() lacks a `continue` after the enum branch, so the "
-                   "converted member is overwritten by the raw string")
 def test_enum_arg(monkeypatch):
     assert run(monkeypatch, Blackmore("test", [paint]), "paint", "blue") is Color.blue
 
