@@ -73,6 +73,7 @@ class Blackmore:
             for k, v in function.__annotations__.items():
                 if isinstance(v, EnumMeta):
                     params[k] = getattr(v, getattr(args, k))
+                    continue
                 else:
                     if hasattr(v, "__metadata__"):
                         if callable(v.__metadata__[0]):
