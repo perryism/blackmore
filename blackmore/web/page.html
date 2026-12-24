@@ -40,19 +40,27 @@ function el(tag, props, ...kids) {
   return e;
 }
 
+const VIDEO = /\.(mp4|mov|m4v|webm|mkv|avi|mpe?g|wmv|flv|3gp)$/i;
+
 // A picture field: a text input holding the path, a preview, and a drop zone.
+// It takes videos too.
 // A dropped file is uploaded and the server-side path it was saved under goes in the input.
 function pictureControl(f) {
-  const input = el("input", {type: "text", required: true, placeholder: "/path/to/picture.jpg, or drop a picture here"});
+  const input = el("input", {type: "text", required: true, placeholder: "/path/to/picture.jpg, or drop a picture or video here"});
   const img = el("img", {className: "preview", hidden: true});
-  const hint = el("div", {className: "hint", textContent: "Drop a picture here"});
-  const zone = el("div", {className: "drop"}, input, img, hint);
+  const video = el("video", {className: "preview", hidden: true, controls: true, muted: true});
+  const hint = el("div", {className: "hint", textContent: "Drop a picture or video here"});
+  const zone = el("div", {className: "drop"}, input, img, video, hint);
   input.refresh = () => {
-    img.hidden = true;
-    if (input.value) img.src = "/api/file?path=" + encodeURIComponent(input.value);
+    img.hidden = video.hidden = true;
+    if (!input.value) return;
+    const src = "/api/file?path=" + encodeURIComponent(input.value);
+    if (VIDEO.test(input.value)) video.src = src; else img.src = src;
   };
   img.onload = () => img.hidden = false;
   img.onerror = () => img.hidden = true;
+  video.onloadeddata = () => video.hidden = false;
+  video.onerror = () => video.hidden = true;
   input.addEventListener("change", input.refresh);
 
   zone.addEventListener("dragover", e => { e.preventDefault(); if (!input.disabled) zone.classList.add("over"); });

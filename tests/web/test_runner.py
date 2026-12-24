@@ -88,6 +88,12 @@ def test_picture_field_preview_and_upload(tmp_path):
     up = urllib.request.Request(f"{base}/api/upload?name=../../dog.png", PNG)
     saved = json.load(urllib.request.urlopen(up))["path"]
     assert os.path.basename(saved) == "dog.png" and open(saved, "rb").read() == PNG
+    # videos are accepted and previewed too
+    up = urllib.request.Request(f"{base}/api/upload?name=clip.mp4", b"video")
+    clip = json.load(urllib.request.urlopen(up))["path"]
+    assert os.path.basename(clip) == "clip.mp4" and open(clip, "rb").read() == b"video"
+    res = urllib.request.urlopen(f"{base}/api/file?path={clip}")
+    assert res.headers["Content-Type"] == "video/mp4" and res.read() == b"video"
     bad = urllib.request.Request(f"{base}/api/upload?name=evil.sh", b"x")
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(bad)
