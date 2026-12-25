@@ -92,12 +92,26 @@ class WebRunner:
                 self.end_headers()
                 self.wfile.write(data)
 
+            def _read_body(self, size, out=None):
+                while size > 0:  # in chunks: videos are too big to hold in memory
+                    chunk = self.rfile.read(min(size, 1024 * 1024))
+                    if not chunk:
+                        break
+                    if out:
+                        out.write(chunk)
+                    size -= len(chunk)
+
             def _upload(self, name):
                 # a browser never reveals the real path of a dropped file, so the file is
                 # copied to a temp folder on the server and that path is what the input shows
                 name = os.path.basename(name)
                 size = int(self.headers.get("Content-Length", 0))
+                kind = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                if not _is_media(name) and kind.startswith(("image/", "video/")):
+                    # phones often name a file without a real extension: trust its type
+                    name += mimetypes.guess_extension(kind) or "." + kind.split("/")[1]
                 if not _is_media(name):
+                    self._read_body(size)  # a reply sent while the browser is still uploading is lost
                     return self._json(400, {"error": "not a picture or video"})
                 if size > MAX_UPLOAD_BYTES:
                     return self._json(413, {"error": "file too large"})
@@ -106,18 +120,17 @@ class WebRunner:
                 folder = tempfile.mkdtemp(dir=runner._uploads)  # keeps the original file name
                 path = os.path.join(folder, name)
                 with open(path, "wb") as f:
-                    while size > 0:  # in chunks: videos are too big to hold in memory
-                        chunk = self.rfile.read(min(size, 1024 * 1024))
-                        if not chunk:
-                            break
-                        f.write(chunk)
-                        size -= len(chunk)
+                    self._read_body(size, f)
                 self._json(200, {"path": path})
 
             def do_POST(self):
                 url = urlparse(self.path)
                 if url.path == "/api/upload":
-                    return self._upload(parse_qs(url.query).get("name", [""])[0])
+                    try:
+                        return self._upload(parse_qs(url.query).get("name", [""])[0])
+                    except Exception as e:  # say what went wrong instead of dropping the connection
+                        traceback.print_exc()
+                        return self._json(500, {"error": f"server could not save the file: {e}"})
                 prefix = "/api/run/"
                 name = url.path[len(prefix):] if url.path.startswith(prefix) else None
                 name = name and unquote(name)
