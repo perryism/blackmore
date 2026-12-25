@@ -20,12 +20,18 @@ from .fields import _fields
 from .presenters import Html, default_presenter
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".avif", ".tif", ".tiff", ".heic"}
-MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+VIDEO_EXTENSIONS = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".mpg", ".mpeg", ".wmv", ".flv", ".3gp"}
+MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024
 _PAGE = (Path(__file__).with_name("page.html")).read_text(encoding="utf-8")
 
 
 def _is_image(path):
     return os.path.splitext(path)[1].lower() in IMAGE_EXTENSIONS
+
+
+def _is_media(path):
+    """A picture or a video: the only files the web UI accepts and previews."""
+    return os.path.splitext(path)[1].lower() in IMAGE_EXTENSIONS | VIDEO_EXTENSIONS
 
 
 class WebRunner:
@@ -73,9 +79,9 @@ class WebRunner:
                     self._send(404, "not found", "text/plain")
 
             def _preview(self, path):
-                # picture preview: only image files are ever served, whatever path is asked for
+                # preview: only picture and video files are ever served, whatever path is asked for
                 path = os.path.expanduser(path)
-                if not (_is_image(path) and os.path.isfile(path)):
+                if not (_is_media(path) and os.path.isfile(path)):
                     return self._send(404, "not found", "text/plain")
                 with open(path, "rb") as f:
                     data = f.read()
@@ -86,27 +92,45 @@ class WebRunner:
                 self.end_headers()
                 self.wfile.write(data)
 
+            def _read_body(self, size, out=None):
+                while size > 0:  # in chunks: videos are too big to hold in memory
+                    chunk = self.rfile.read(min(size, 1024 * 1024))
+                    if not chunk:
+                        break
+                    if out:
+                        out.write(chunk)
+                    size -= len(chunk)
+
             def _upload(self, name):
-                # a browser never reveals the real path of a dropped file, so the picture is
+                # a browser never reveals the real path of a dropped file, so the file is
                 # copied to a temp folder on the server and that path is what the input shows
                 name = os.path.basename(name)
                 size = int(self.headers.get("Content-Length", 0))
-                if not _is_image(name):
-                    return self._json(400, {"error": "not a picture"})
+                kind = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+                if not _is_media(name) and kind.startswith(("image/", "video/")):
+                    # phones often name a file without a real extension: trust its type
+                    name += mimetypes.guess_extension(kind) or "." + kind.split("/")[1]
+                if not _is_media(name):
+                    self._read_body(size)  # a reply sent while the browser is still uploading is lost
+                    return self._json(400, {"error": "not a picture or video"})
                 if size > MAX_UPLOAD_BYTES:
-                    return self._json(413, {"error": "picture too large"})
+                    return self._json(413, {"error": "file too large"})
                 if runner._uploads is None:
                     runner._uploads = tempfile.mkdtemp(prefix="blackmore-")
                 folder = tempfile.mkdtemp(dir=runner._uploads)  # keeps the original file name
                 path = os.path.join(folder, name)
                 with open(path, "wb") as f:
-                    f.write(self.rfile.read(size))
+                    self._read_body(size, f)
                 self._json(200, {"path": path})
 
             def do_POST(self):
                 url = urlparse(self.path)
                 if url.path == "/api/upload":
-                    return self._upload(parse_qs(url.query).get("name", [""])[0])
+                    try:
+                        return self._upload(parse_qs(url.query).get("name", [""])[0])
+                    except Exception as e:  # say what went wrong instead of dropping the connection
+                        traceback.print_exc()
+                        return self._json(500, {"error": f"server could not save the file: {e}"})
                 prefix = "/api/run/"
                 name = url.path[len(prefix):] if url.path.startswith(prefix) else None
                 name = name and unquote(name)

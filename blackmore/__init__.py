@@ -1,4 +1,4 @@
-VERSION="0.7.4"
+VERSION="0.7.6"
 
 from .blackmore import Blackmore
 from .blackmore import parser

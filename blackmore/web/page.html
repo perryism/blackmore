@@ -14,7 +14,7 @@
   textarea { display: block; resize: vertical; }
   textarea[cols] { width: auto; max-width: 100%; }
   .go { margin-top: 1rem; padding: .5rem 1.2rem; font: inherit; cursor: pointer; }
-  .drop { border: 2px dashed #9ca3af; border-radius: 6px; padding: .6rem; background: #fafafa; }
+  .drop { position: relative; border: 2px dashed #9ca3af; border-radius: 6px; padding: .6rem; background: #fafafa; }
   .drop:has(input:disabled) { opacity: .5; }
   .drop.over { border-color: #2563eb; background: #eff6ff; }
   .hint { margin-top: .4rem; font-size: .85rem; color: #6b7280; text-align: center; }
@@ -40,20 +40,94 @@ function el(tag, props, ...kids) {
   return e;
 }
 
+const VIDEO = /\.(mp4|mov|m4v|webm|mkv|avi|mpe?g|wmv|flv|3gp)$/i;
+
 // A picture field: a text input holding the path, a preview, and a drop zone.
+// It takes videos too.
 // A dropped file is uploaded and the server-side path it was saved under goes in the input.
 function pictureControl(f) {
-  const input = el("input", {type: "text", required: true, placeholder: "/path/to/picture.jpg, or drop a picture here"});
+  const input = el("input", {type: "text", required: true, placeholder: "/path/to/picture.jpg, or drop or click to choose a picture or video"});
   const img = el("img", {className: "preview", hidden: true});
-  const hint = el("div", {className: "hint", textContent: "Drop a picture here"});
-  const zone = el("div", {className: "drop"}, input, img, hint);
+  const video = el("video", {className: "preview", hidden: true, controls: true, muted: true});
+  const HINT = "Drop a picture or video here, or click to choose one";
+  const hint = el("div", {className: "hint", textContent: HINT});
+  const zone = el("div", {className: "drop"}, input, img, video, hint);
   input.refresh = () => {
-    img.hidden = true;
-    if (input.value) img.src = "/api/file?path=" + encodeURIComponent(input.value);
+    img.hidden = video.hidden = true;
+    if (!input.value) return;
+    const src = "/api/file?path=" + encodeURIComponent(input.value);
+    if (VIDEO.test(input.value)) video.src = src; else img.src = src;
   };
   img.onload = () => img.hidden = false;
   img.onerror = () => img.hidden = true;
+  video.onloadeddata = () => video.hidden = false;
+  video.onerror = () => video.hidden = true;
   input.addEventListener("change", input.refresh);
+
+  // a file from a drop or from the file picker is uploaded and its server-side path goes in the input
+  const done = () => {
+    input.refresh();
+    input.dispatchEvent(new Event("input", {bubbles: true})); // so the value is saved
+  };
+  const upload = async file => {
+    // phones often give a name without an extension (or none at all): take it from the type
+    let name = file.name || "upload";
+    if (!/\.\w{2,5}$/.test(name) && file.type.includes("/")) name += "." + file.type.split("/")[1].replace("quicktime", "mov");
+    try {
+      // Read the file into memory first. A phone gives a handle on a file in its gallery or cloud,
+      // and sending that handle directly can fail with "Failed to fetch" if the file changes or is not on the phone.
+      hint.textContent = "Reading " + name + "…";
+      let body;
+      try {
+        body = new Blob([await file.arrayBuffer()], {type: file.type});
+      } catch (err) {
+        throw new Error("the browser could not read the file (" + err.name + "). If it is in the cloud, download it to the phone first");
+      }
+      const data = await send(name, body, file.type);
+      if (data.error) throw new Error(data.error);
+      input.value = data.path;
+      done();
+    } catch (err) {
+      alert("Upload failed: " + err.message);
+    } finally {
+      hint.textContent = HINT;
+    }
+  };
+
+  // XMLHttpRequest rather than fetch: it reports progress and says where a broken upload stopped
+  const send = (name, body, type) => new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    let sent = 0;
+    xhr.open("POST", "/api/upload?name=" + encodeURIComponent(name));
+    if (type) xhr.setRequestHeader("Content-Type", type);
+    xhr.upload.onprogress = e => {
+      sent = e.loaded;
+      hint.textContent = "Uploading " + name + " " + Math.round(100 * e.loaded / e.total) + "%";
+    };
+    xhr.onload = () => {
+      try { resolve(JSON.parse(xhr.responseText)); }
+      catch { reject(new Error("unexpected answer from the server (" + xhr.status + ")")); }
+    };
+    xhr.onerror = xhr.ontimeout = () => reject(new Error(
+      "lost the connection to the server after " + sent + " of " + body.size + " bytes (" + location.host + ")"));
+    xhr.send(body);
+  });
+
+  // click the zone (but not the path input or the video controls) to pick a file from this computer
+  const picker = el("input", {type: "file", accept: "image/*,video/*"});
+  picker.style.cssText = "position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"; // not display:none, some phones ignore that
+  picker.addEventListener("change", async () => {
+    const file = picker.files[0];
+    if (!file) return;
+    await upload(file); // only then reset the picker: clearing it early can make the phone drop the file
+    picker.value = ""; // so picking the same file again still fires
+  });
+  zone.style.cursor = "pointer";
+  zone.addEventListener("click", e => {
+    if (input.disabled || e.target === input || e.target === video || e.target === picker) return;
+    picker.click();
+  });
+  zone.append(picker);
 
   zone.addEventListener("dragover", e => { e.preventDefault(); if (!input.disabled) zone.classList.add("over"); });
   zone.addEventListener("dragleave", () => zone.classList.remove("over"));
@@ -62,16 +136,9 @@ function pictureControl(f) {
     zone.classList.remove("over");
     if (input.disabled) return;
     const file = e.dataTransfer.files[0];
-    if (file) {
-      const res = await fetch("/api/upload?name=" + encodeURIComponent(file.name), {method: "POST", body: file});
-      const data = await res.json();
-      if (data.error) return alert(data.error);
-      input.value = data.path;
-    } else {
-      input.value = e.dataTransfer.getData("text/plain").trim(); // e.g. a path dragged from a terminal
-    }
-    input.refresh();
-    input.dispatchEvent(new Event("input", {bubbles: true})); // so the value is saved
+    if (file) return upload(file);
+    input.value = e.dataTransfer.getData("text/plain").trim(); // e.g. a path dragged from a terminal
+    done();
   });
   return {input, node: zone};
 }

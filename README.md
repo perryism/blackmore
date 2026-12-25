@@ -157,7 +157,7 @@ def dimension(pic: DragDropPicture):
     ...
 </pre>
 
-In the web UI the field shows a preview of the picture and accepts a drop. Browsers never reveal the real location of a dropped file, so a dropped picture is uploaded to a temporary folder on the server (removed when it stops) and the input shows that path. Typing or pasting a path that exists on the server previews it too.
+In the web UI the field shows a preview and accepts a drop of a picture or a video (or a click to choose one from your computer) (the name is historical). Browsers never reveal the real location of a dropped file, so a dropped picture is uploaded to a temporary folder on the server (removed when it stops) and the input shows that path. Typing or pasting a path that exists on the server previews it too.
 
 ### Multi-line text
 

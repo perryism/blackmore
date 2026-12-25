@@ -88,6 +88,20 @@ def test_picture_field_preview_and_upload(tmp_path):
     up = urllib.request.Request(f"{base}/api/upload?name=../../dog.png", PNG)
     saved = json.load(urllib.request.urlopen(up))["path"]
     assert os.path.basename(saved) == "dog.png" and open(saved, "rb").read() == PNG
+    # videos are accepted and previewed too
+    up = urllib.request.Request(f"{base}/api/upload?name=clip.mp4", b"video")
+    clip = json.load(urllib.request.urlopen(up))["path"]
+    assert os.path.basename(clip) == "clip.mp4" and open(clip, "rb").read() == b"video"
+    res = urllib.request.urlopen(f"{base}/api/file?path={clip}")
+    assert res.headers["Content-Type"] == "video/mp4" and res.read() == b"video"
+    # a phone may send a name without an extension: the type decides
+    up = urllib.request.Request(f"{base}/api/upload?name=1000012345", PNG, headers={"Content-Type": "image/png"})
+    assert json.load(urllib.request.urlopen(up))["path"].endswith(".png")
+    # a rejected upload still gets its answer, even when the body is big
+    big = urllib.request.Request(f"{base}/api/upload?name=evil.sh", b"x" * 5_000_000)
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(big)
+    assert e.value.code == 400
     bad = urllib.request.Request(f"{base}/api/upload?name=evil.sh", b"x")
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(bad)
