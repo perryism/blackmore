@@ -278,3 +278,28 @@ def test_openai_tools():
 
     # a tool call can be run under the name it was given
     assert _post(port, "math_calc", {"op": "SUB", "x": "10", "y": "4"}) == {"output": "6\n"}
+
+
+# --- OpenAPI spec -------------------------------------------------------------
+
+def test_openapi_spec():
+    port = 3393
+    app = Blackmore("O", [add, pick, Blackmore("Math", [calc])])
+    threading.Thread(target=app.execute, kwargs={"runner": WebRunner(port=port)}, daemon=True).start()
+    time.sleep(0.3)
+
+    spec = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/openapi.json"))
+    assert spec["openapi"].startswith("3.")
+    assert spec["info"]["title"] == "O"
+    assert list(spec["paths"]) == ["/api/run/add", "/api/run/pick", "/api/run/math_calc"]
+
+    op = spec["paths"]["/api/run/add"]["post"]
+    assert op["summary"] == "Add two numbers"
+    assert op["requestBody"]["content"]["application/json"]["schema"] == {
+        "type": "object",
+        "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}},
+        "required": ["x", "y"],
+    }
+    pick_schema = spec["paths"]["/api/run/pick"]["post"]["requestBody"]["content"]["application/json"]["schema"]
+    assert pick_schema["properties"]["a"] == {"type": "string", "enum": ["RED", "BLUE"]}
+    assert pick_schema["required"] == ["a", "b"]

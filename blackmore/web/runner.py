@@ -16,9 +16,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from .. import VERSION
 from .._functions import _collect, run_captured
 from .fields import _fields
 from .openai import openai_tools
+from .openapi import openapi_spec
 from .presenters import Html, default_presenter
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".avif", ".tif", ".tiff", ".heic"}
@@ -58,6 +60,7 @@ class WebRunner:
             ],
         }
         tools, tool_names = openai_tools(functions)
+        spec = openapi_spec(blackmore.name, functions, VERSION)
         runner = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -78,6 +81,8 @@ class WebRunner:
                     self._send(200, json.dumps(schema), "application/json")
                 elif url.path == "/api/openai":
                     self._send(200, json.dumps(tools), "application/json")
+                elif url.path in ("/api/openapi.json", "/openapi.json"):
+                    self._send(200, json.dumps(spec), "application/json")
                 elif url.path == "/":
                     self._send(200, _PAGE, "text/html; charset=utf-8")
                 elif url.path == "/api/file":
