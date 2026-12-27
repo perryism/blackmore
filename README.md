@@ -75,6 +75,24 @@ blackmore.execute()
 python test.py to_datetime '2022-11-11'
 </pre>
 
+## Decorator
+
+Commands can also be registered with the Blackmore object as a decorator:
+
+<pre>
+blackmore = Blackmore("math")
+
+@blackmore
+def add(x: int, y: int) -> int:
+    print(x + y)
+
+@blackmore
+def subtract(x: int, y: int) -> int:
+    print(x - y)
+
+blackmore.execute()
+</pre>
+
 ## Nested commands
 
 <pre>

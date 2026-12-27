@@ -153,3 +153,40 @@ def test_str_subclass_is_read_like_a_str(monkeypatch):
     result = run(monkeypatch, Blackmore("test", [where]), "where", "/Users/Pictures/cat.jpg")
     assert result == "/Users/Pictures/cat.jpg"
     assert isinstance(result, Path)  # the function gets the type it annotated
+
+
+# --- decorator registration -------------------------------------------------
+
+def test_decorator_registers_commands(monkeypatch):
+    math = Blackmore("math")
+
+    @math
+    def add(x: int, y: int) -> int:
+        return x + y
+
+    @math
+    def subtract(x: int, y: int) -> int:
+        return x - y
+
+    assert add(1, 2) == 3  # decorated function is untouched
+    assert run(monkeypatch, math, "add", "5", "3") == 8
+    assert run(monkeypatch, math, "subtract", "5", "3") == 2
+
+
+def test_decorator_with_subcommand(monkeypatch):
+    math = Blackmore("math")
+
+    @math
+    def add(x: int, y: int):
+        return x + y
+
+    root = Blackmore("root", [math])
+    assert run(monkeypatch, root, "math", "add", "1", "2") == 3
+
+
+def test_decorator_rejects_unannotated_function():
+    bm = Blackmore("test")
+    with pytest.raises(TypeError):
+        @bm
+        def bad(x):
+            ...

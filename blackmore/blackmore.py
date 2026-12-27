@@ -18,10 +18,30 @@ def _str_to_bool(value: str) -> bool:
 
 
 class Blackmore:
-    def __init__(self, name: str, functions: Union["Blackmore", typing.Callable]):
+    def __init__(self, name: str, functions: typing.Optional[typing.Iterable[Union["Blackmore", typing.Callable]]] = None):
+        functions = functions or []
         self.name = name
         self.functions = dict([[f.__name__, f] for f in functions if not isinstance(f, Blackmore) and self._valid_function(f)])
         self.subcommands = dict([[f.__name__, f] for f in functions if isinstance(f, Blackmore)])
+
+    def __call__(self, function: typing.Callable) -> typing.Callable:
+        """
+        Decorator form of registering a command:
+
+            math = Blackmore("math")
+
+            @math
+            def add(x: int, y: int): ...
+
+        The function is returned unchanged, so it stays directly callable.
+        """
+        if isinstance(function, Blackmore):
+            self.subcommands[function.__name__] = function
+            return function
+        if not self._valid_function(function):
+            raise TypeError(f"{function.__name__} must annotate all of its parameters")
+        self.functions[function.__name__] = function
+        return function
 
     def _valid_function(self, function: typing.Callable):
         """
@@ -71,6 +91,8 @@ class Blackmore:
             args = self.get_args(parser, function)
             params = {}
             for k, v in function.__annotations__.items():
+                if k == "return":
+                    continue  # the return annotation is not a command line argument
                 if isinstance(v, EnumMeta):
                     params[k] = getattr(v, getattr(args, k))
                     continue
