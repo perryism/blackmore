@@ -216,3 +216,13 @@ def presenter(response):
 
 blackmore.execute(runner=WebRunner(port=3311, presenter=presenter))
 </pre>
+
+### OpenAI tools
+
+The web runner also describes every function as an [OpenAI function-calling](https://platform.openai.com/docs/guides/function-calling) tool at `GET /api/openai`. The response is a list you can pass straight to `tools=`.
+
+<pre>
+curl http://localhost:3311/api/openai
+</pre>
+
+Parameter types map to JSON schema (`int` to `integer`, `float` to `number`, `bool` to `boolean`, an `Enum` to a string `enum` of the member names, everything else to `string`). Parameters that are `Optional` or have a default are left out of `required`. Names may only contain letters, digits, `_` and `-`, so a nested command `math add` is named `math_add`. To run a tool call, POST its arguments to `/api/run/math_add`.

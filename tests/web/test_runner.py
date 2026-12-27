@@ -249,3 +249,32 @@ def test_enum_with_pipe_none_is_a_dropdown():
     fields = {f["name"]: f for f in _fields(ns["f"])}
     assert fields["a"]["type"] == "enum" and fields["a"]["choices"] == ["RED", "BLUE"]
     assert fields["n"]["type"] == "int"
+
+
+# --- OpenAI function-calling spec ---------------------------------------------
+
+def test_openai_tools():
+    port = 3394
+    app = Blackmore("O", [add, pick, Blackmore("Math", [calc])])
+    threading.Thread(target=app.execute, kwargs={"runner": WebRunner(port=port)}, daemon=True).start()
+    time.sleep(0.3)
+
+    tools = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/openai"))
+    assert [t["type"] for t in tools] == ["function"] * 3
+    by_name = {t["function"]["name"]: t["function"] for t in tools}
+    assert list(by_name) == ["add", "pick", "math_calc"]  # "math calc" is not a legal OpenAI name
+
+    assert by_name["add"]["description"] == "Add two numbers"
+    assert by_name["add"]["parameters"] == {
+        "type": "object",
+        "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}},
+        "required": ["x", "y"],
+    }
+
+    props = by_name["pick"]["parameters"]["properties"]
+    assert props["a"] == {"type": "string", "enum": ["RED", "BLUE"]}
+    assert props["d"] == {"type": "string", "enum": ["RED", "BLUE"], "default": "BLUE"}
+    assert by_name["pick"]["parameters"]["required"] == ["a", "b"]  # c is Optional, d has a default
+
+    # a tool call can be run under the name it was given
+    assert _post(port, "math_calc", {"op": "SUB", "x": "10", "y": "4"}) == {"output": "6\n"}

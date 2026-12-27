@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .._functions import _collect, run_captured
 from .fields import _fields
+from .openai import openai_tools
 from .presenters import Html, default_presenter
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".avif", ".tif", ".tiff", ".heic"}
@@ -56,6 +57,7 @@ class WebRunner:
                 {"name": n, "doc": inspect.getdoc(f) or "", "fields": _fields(f)} for n, f in functions.items()
             ],
         }
+        tools, tool_names = openai_tools(functions)
         runner = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -74,6 +76,8 @@ class WebRunner:
                 url = urlparse(self.path)
                 if url.path == "/api/functions":
                     self._send(200, json.dumps(schema), "application/json")
+                elif url.path == "/api/openai":
+                    self._send(200, json.dumps(tools), "application/json")
                 elif url.path == "/":
                     self._send(200, _PAGE, "text/html; charset=utf-8")
                 elif url.path == "/api/file":
@@ -137,6 +141,7 @@ class WebRunner:
                 prefix = "/api/run/"
                 name = url.path[len(prefix):] if url.path.startswith(prefix) else None
                 name = name and unquote(name)
+                name = tool_names.get(name, name)  # the OpenAI tool name works too
                 if name not in functions:
                     return self._send(404, json.dumps({"error": "unknown function"}), "application/json")
                 try:
