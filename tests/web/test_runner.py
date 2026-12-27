@@ -15,6 +15,7 @@ class Op(Enum):
 
 
 def add(x: int, y: int):
+    """Add two numbers"""
     print(x + y)
 
 
@@ -35,6 +36,7 @@ def test_web_runner():
 
     schema = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/functions"))
     assert [f["name"] for f in schema["functions"]] == ["add", "math calc"]
+    assert [f["doc"] for f in schema["functions"]] == ["Add two numbers", ""]
     assert _post(port, "add", {"x": "3", "y": "26"}) == {"output": "29\n"}
     assert _post(port, "math%20calc", {"op": "SUB", "x": "10", "y": "4"}) == {"output": "6\n"}
     assert "ValueError" in _post(port, "add", {"x": "a", "y": "1"})["error"]

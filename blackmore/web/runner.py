@@ -4,6 +4,7 @@ WebRunner: serve a Blackmore command tree as a small web UI (standard library on
     web = WebRunner(host="0.0.0.0", port=3311)
     blackmore.execute(runner=web)
 """
+import inspect
 import json
 import mimetypes
 import os
@@ -51,7 +52,9 @@ class WebRunner:
         functions = _collect(blackmore)
         schema = {
             "title": blackmore.name,
-            "functions": [{"name": n, "fields": _fields(f)} for n, f in functions.items()],
+            "functions": [
+                {"name": n, "doc": inspect.getdoc(f) or "", "fields": _fields(f)} for n, f in functions.items()
+            ],
         }
         runner = self
 

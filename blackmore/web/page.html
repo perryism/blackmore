@@ -8,6 +8,8 @@
   nav { display: flex; flex-wrap: wrap; gap: .25rem; border-bottom: 1px solid #ccc; }
   nav button { border: 0; background: none; padding: .5rem .9rem; cursor: pointer; font: inherit; border-bottom: 2px solid transparent; }
   nav button.active { border-bottom-color: #2563eb; color: #2563eb; font-weight: 600; }
+  #doc { margin: .8rem 0 0; color: #4b5563; white-space: pre-wrap; }
+  #doc:empty { display: none; }
   label { display: block; margin: .8rem 0 .2rem; font-weight: 600; }
   label input[type=checkbox] { margin: 0 .5rem 0 0; }
   input[type=text], input[type=number], select, textarea { width: 100%; padding: .4rem; font: inherit; box-sizing: border-box; }
@@ -27,6 +29,7 @@
 </style>
 <h1 id="title"></h1>
 <nav id="tabs"></nav>
+<p id="doc"></p>
 <form id="form"></form>
 <pre id="out"></pre>
 <div id="rich"></div>
@@ -194,6 +197,7 @@ function show(fn) {
   current = fn;
   $("out").textContent = ""; $("out").className = ""; $("out").hidden = false; $("rich").innerHTML = "";
   [...$("tabs").children].forEach(b => b.classList.toggle("active", b.textContent === fn.name));
+  $("doc").textContent = fn.doc || "";  // the function's docstring, as plain text
   const form = $("form");
   form.replaceChildren();
   fn.controls = {};
